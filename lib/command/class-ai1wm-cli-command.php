@@ -18,13 +18,19 @@ if ( ! defined( 'WP_CLI' ) ) {
 
 class Ai1wm_CLI_Command extends WP_CLI_Command {
 
+	use Ai1wm_CLI_Helpers;
+
 	/**
 	 * Creates a backup (.wpress file) of the current site.
 	 *
 	 * ## OPTIONS
 	 *
 	 * [--output=<path>]
-	 * : Destination path for the .wpress file. Defaults to the plugin's backups directory.
+	 * : Destination for the .wpress file: a file path ending in .wpress, or an existing
+	 *   directory (the generated file name is kept). Defaults to the plugin's backups directory.
+	 *
+	 * [--force]
+	 * : Overwrite the --output file if it already exists.
 	 *
 	 * [--exclude-media]
 	 * : Exclude media files (uploads) from the backup.
@@ -50,43 +56,13 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 	 *   $ wp ai1wm-cli export --exclude-media --exclude-db
 	 *
 	 * @subcommand export
+	 *
+	 * @param array<int, string>   $args       Positional arguments.
+	 * @param array<string, mixed> $assoc_args Associative arguments.
+	 * @return void
 	 */
 	public function export( $args, $assoc_args ) {
-		$output = \WP_CLI\Utils\get_flag_value( $assoc_args, 'output', null );
-
-		$options = array(
-			'no-media'    => (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'exclude-media', false ),
-			'no-themes'   => (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'exclude-themes', false ),
-			'no-plugins'  => (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'exclude-plugins', false ),
-			'no-database' => (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'exclude-db', false ),
-		);
-
-		$params = array(
-			'priority'   => 5,
-			'secret_key' => get_option( 'ai1wm_secret_key' ),
-			'options'    => $options,
-		);
-
-		WP_CLI::log( 'Starting export...' );
-
-		$result = Ai1wm_Export_Controller::export( $params );
-
-		$backup_path = AI1WM_BACKUPS_PATH . DIRECTORY_SEPARATOR . $result['archive'];
-
-		if ( ! file_exists( $backup_path ) ) {
-			WP_CLI::error( 'Export completed but backup file was not found at: ' . $backup_path );
-		}
-
-		// Move to custom output path if specified
-		if ( $output ) {
-			$output = $this->resolve_path( $output );
-			if ( ! rename( $backup_path, $output ) ) {
-				WP_CLI::error( 'Export succeeded but could not move the file to: ' . $output );
-			}
-			$backup_path = $output;
-		}
-
-		WP_CLI::success( 'Export complete. File saved to: ' . $backup_path );
+		$this->run_export( $assoc_args, 'Export' );
 	}
 
 	/**
@@ -111,6 +87,10 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 	 *   $ wp ai1wm-cli import /var/backups/site.wpress --yes
 	 *
 	 * @subcommand import
+	 *
+	 * @param array<int, string>   $args       Positional arguments.
+	 * @param array<string, mixed> $assoc_args Associative arguments.
+	 * @return void
 	 */
 	public function import( $args, $assoc_args ) {
 		if ( empty( $args[0] ) ) {
@@ -129,11 +109,9 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 			WP_CLI::error( 'Invalid file type. Only .wpress files are supported.' );
 		}
 
-		// Confirm before overwriting
+		// The confirmation prompt is shown by AI1WM's Import_Confirm step (it also warns
+		// about PHP version mismatches); --yes is forwarded to it through cli_args.
 		$skip_confirm = (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'yes', false );
-		if ( ! $skip_confirm ) {
-			WP_CLI::confirm( 'This will overwrite the current site. Are you sure?' );
-		}
 
 		// Copy the .wpress file into the storage directory so the import pipeline can find it
 		$storage  = uniqid();
@@ -143,10 +121,11 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 		if ( ! wp_mkdir_p( $dest_dir ) ) {
 			WP_CLI::error( 'Could not create temporary storage directory: ' . $dest_dir );
 		}
+		$this->cleanup_on_shutdown( $dest_dir );
 
 		$dest_path = $dest_dir . DIRECTORY_SEPARATOR . $archive;
 		if ( ! copy( $file, $dest_path ) ) {
-			$this->error_and_cleanup( 'Could not copy the backup file to the storage directory.', $dest_dir );
+			WP_CLI::error( 'Could not copy the backup file to the storage directory.' );
 		}
 
 		WP_CLI::log( 'Starting import of: ' . $archive );
@@ -155,7 +134,7 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 		// cli_args is forwarded to Import_Confirm so --yes skips its WP_CLI::confirm() prompt.
 		$params = array(
 			'priority'   => 10,
-			'secret_key' => get_option( 'ai1wm_secret_key' ),
+			'secret_key' => $this->get_secret_key(),
 			'archive'    => $archive,
 			'storage'    => $storage,
 			'cli_args'   => array( 'yes' => $skip_confirm ),
@@ -191,6 +170,10 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 	 *   $ wp ai1wm-cli restore mysite-20260301-120000-abc123.wpress --yes
 	 *
 	 * @subcommand restore
+	 *
+	 * @param array<int, string>   $args       Positional arguments.
+	 * @param array<string, mixed> $assoc_args Associative arguments.
+	 * @return void
 	 */
 	public function restore( $args, $assoc_args ) {
 		if ( empty( $args[0] ) ) {
@@ -205,16 +188,17 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 
 		$backup_path = AI1WM_BACKUPS_PATH . DIRECTORY_SEPARATOR . $filename;
 		if ( ! file_exists( $backup_path ) ) {
-			WP_CLI::error( sprintf(
-				'Backup file not found: %s' . PHP_EOL . 'Run `wp ai1wm-cli backup list` to see available backups.',
-				$filename
-			) );
+			WP_CLI::error(
+				sprintf(
+					'Backup file not found: %s' . PHP_EOL . 'Run `wp ai1wm-cli backup list` to see available backups.',
+					$filename
+				)
+			);
 		}
 
+		// The confirmation prompt is shown by AI1WM's Import_Confirm step (it also warns
+		// about PHP version mismatches); --yes is forwarded to it through cli_args.
 		$skip_confirm = (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'yes', false );
-		if ( ! $skip_confirm ) {
-			WP_CLI::confirm( sprintf( 'Restore site from "%s"? This will overwrite the current site.', $filename ) );
-		}
 
 		// Create a temporary storage folder for the extraction working directory.
 		// With ai1wm_manual_restore set, ai1wm_archive_path() reads the file directly
@@ -224,6 +208,7 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 		if ( ! wp_mkdir_p( $dest_dir ) ) {
 			WP_CLI::error( 'Could not create temporary storage directory: ' . $dest_dir );
 		}
+		$this->cleanup_on_shutdown( $dest_dir );
 
 		WP_CLI::log( 'Starting restore of: ' . $filename );
 
@@ -233,11 +218,11 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 		// cli_args is forwarded to Import_Confirm so --yes skips its WP_CLI::confirm() prompt.
 		$params = array(
 			'priority'             => 10,
-			'secret_key'          => get_option( 'ai1wm_secret_key' ),
-			'archive'             => $filename,
-			'storage'             => $storage,
+			'secret_key'           => $this->get_secret_key(),
+			'archive'              => $filename,
+			'storage'              => $storage,
 			'ai1wm_manual_restore' => true,
-			'cli_args'            => array( 'yes' => $skip_confirm ),
+			'cli_args'             => array( 'yes' => $skip_confirm ),
 		);
 
 		Ai1wm_Import_Controller::import( $params );
@@ -281,6 +266,10 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 	 *   $ wp ai1wm-cli url-restore https://example.com/backups/site.wpress --sha256=<hash>
 	 *
 	 * @subcommand url-restore
+	 *
+	 * @param array<int, string>   $args       Positional arguments.
+	 * @param array<string, mixed> $assoc_args Associative arguments.
+	 * @return void
 	 */
 	public function url_restore( $args, $assoc_args ) {
 		if ( empty( $args[0] ) ) {
@@ -315,14 +304,15 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 			WP_CLI::error( 'Invalid file type. The URL must point to a .wpress file.' );
 		}
 
-		$archive     = basename( $url_path );
-		$timeout     = (int) \WP_CLI\Utils\get_flag_value( $assoc_args, 'timeout', 300 );
-		$skip_confirm = (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'yes', false );
-
-		// Confirm before overwriting
-		if ( ! $skip_confirm ) {
-			WP_CLI::confirm( 'This will download and restore from a remote URL, overwriting the current site. Are you sure?' );
+		$archive = basename( $url_path );
+		$timeout = (int) \WP_CLI\Utils\get_flag_value( $assoc_args, 'timeout', 300 );
+		if ( $timeout < 1 ) {
+			WP_CLI::error( 'Invalid --timeout value. It must be a positive number of seconds.' );
 		}
+
+		// The confirmation prompt is shown after the download by AI1WM's Import_Confirm
+		// step, which can then report details of the archive; --yes is forwarded to it.
+		$skip_confirm = (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'yes', false );
 
 		// Prepare storage directory
 		$storage  = uniqid();
@@ -331,6 +321,7 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 		if ( ! wp_mkdir_p( $dest_dir ) ) {
 			WP_CLI::error( 'Could not create temporary storage directory: ' . $dest_dir );
 		}
+		$this->cleanup_on_shutdown( $dest_dir );
 
 		$dest_path = $dest_dir . DIRECTORY_SEPARATOR . $archive;
 
@@ -347,22 +338,22 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 		);
 
 		if ( is_wp_error( $response ) ) {
-			$this->error_and_cleanup( 'Download failed: ' . $response->get_error_message(), $dest_dir );
+			WP_CLI::error( 'Download failed: ' . $response->get_error_message() );
 		}
 
 		$http_code = (int) wp_remote_retrieve_response_code( $response );
-		if ( $http_code !== 200 ) {
-			$this->error_and_cleanup( sprintf( 'Download failed: server returned HTTP %d.', $http_code ), $dest_dir );
+		if ( 200 !== $http_code ) {
+			WP_CLI::error( sprintf( 'Download failed: server returned HTTP %d.', $http_code ) );
 		}
 
 		if ( ! file_exists( $dest_path ) || filesize( $dest_path ) === 0 ) {
-			$this->error_and_cleanup( 'Download completed but the file is missing or empty.', $dest_dir );
+			WP_CLI::error( 'Download completed but the file is missing or empty.' );
 		}
 
 		if ( null !== $sha256 ) {
 			$actual = hash_file( 'sha256', $dest_path );
 			if ( ! is_string( $actual ) || ! hash_equals( $sha256, $actual ) ) {
-				$this->error_and_cleanup( sprintf( 'Checksum mismatch: expected %s, got %s. The restore was aborted.', $sha256, $actual ), $dest_dir );
+				WP_CLI::error( sprintf( 'Checksum mismatch: expected %s, got %s. The restore was aborted.', $sha256, $actual ) );
 			}
 			WP_CLI::log( 'Checksum verified (SHA-256).' );
 		}
@@ -372,7 +363,7 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 		// Run the import pipeline (priority 10 skips Import_Upload which requires $_FILES)
 		$params = array(
 			'priority'   => 10,
-			'secret_key' => get_option( 'ai1wm_secret_key' ),
+			'secret_key' => $this->get_secret_key(),
 			'archive'    => $archive,
 			'storage'    => $storage,
 			'cli_args'   => array( 'yes' => $skip_confirm ),
@@ -381,38 +372,5 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 		Ai1wm_Import_Controller::import( $params );
 
 		WP_CLI::success( 'Restore complete. Site restored from: ' . $url );
-	}
-
-	/**
-	 * Delete a temporary storage directory, then stop with an error.
-	 *
-	 * Used for failures that happen before the AI1WM pipeline starts, which the
-	 * pipeline's own error cleanup does not cover. Without this, a partial or
-	 * complete copy of the archive would stay in the web-reachable storage folder
-	 * until the daily cleanup cron runs.
-	 *
-	 * @param string $message Error message.
-	 * @param string $dir     Temporary storage directory to delete.
-	 */
-	private function error_and_cleanup( $message, $dir ) {
-		if ( is_dir( $dir ) ) {
-			Ai1wm_Directory::delete( $dir );
-		}
-
-		WP_CLI::error( $message );
-	}
-
-	/**
-	 * Resolve a file path to its absolute form.
-	 *
-	 * @param string $path
-	 * @return string
-	 */
-	private function resolve_path( $path ) {
-		if ( path_is_absolute( $path ) ) {
-			return $path;
-		}
-
-		return getcwd() . DIRECTORY_SEPARATOR . $path;
 	}
 }
