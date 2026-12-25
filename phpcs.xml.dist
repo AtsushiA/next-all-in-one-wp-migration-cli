@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<ruleset name="Next All-in-One WP Migration CLI">
+	<description>Coding standards for Next All-in-One WP Migration CLI.</description>
+
+	<file>next-all-in-one-wp-migration-cli.php</file>
+	<file>lib</file>
+
+	<arg name="extensions" value="php"/>
+	<arg name="colors"/>
+	<arg value="sp"/>
+
+	<config name="minimum_supported_wp_version" value="6.5"/>
+	<config name="testVersion" value="7.4-"/>
+
+	<rule ref="WordPress-Extra"/>
+	<rule ref="PHPCompatibilityWP"/>
+
+	<!-- WP-CLI output is plain text in a terminal, not HTML. -->
+	<rule ref="WordPress.Security.EscapeOutput">
+		<exclude-pattern>lib/command/*</exclude-pattern>
+	</rule>
+</ruleset>

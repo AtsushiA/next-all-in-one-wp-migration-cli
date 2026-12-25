@@ -56,6 +56,10 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 	 *   $ wp ai1wm-cli export --exclude-media --exclude-db
 	 *
 	 * @subcommand export
+	 *
+	 * @param array<int, string>   $args       Positional arguments.
+	 * @param array<string, mixed> $assoc_args Associative arguments.
+	 * @return void
 	 */
 	public function export( $args, $assoc_args ) {
 		$this->run_export( $assoc_args, 'Export' );
@@ -83,6 +87,10 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 	 *   $ wp ai1wm-cli import /var/backups/site.wpress --yes
 	 *
 	 * @subcommand import
+	 *
+	 * @param array<int, string>   $args       Positional arguments.
+	 * @param array<string, mixed> $assoc_args Associative arguments.
+	 * @return void
 	 */
 	public function import( $args, $assoc_args ) {
 		if ( empty( $args[0] ) ) {
@@ -162,6 +170,10 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 	 *   $ wp ai1wm-cli restore mysite-20260301-120000-abc123.wpress --yes
 	 *
 	 * @subcommand restore
+	 *
+	 * @param array<int, string>   $args       Positional arguments.
+	 * @param array<string, mixed> $assoc_args Associative arguments.
+	 * @return void
 	 */
 	public function restore( $args, $assoc_args ) {
 		if ( empty( $args[0] ) ) {
@@ -176,10 +188,12 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 
 		$backup_path = AI1WM_BACKUPS_PATH . DIRECTORY_SEPARATOR . $filename;
 		if ( ! file_exists( $backup_path ) ) {
-			WP_CLI::error( sprintf(
-				'Backup file not found: %s' . PHP_EOL . 'Run `wp ai1wm-cli backup list` to see available backups.',
-				$filename
-			) );
+			WP_CLI::error(
+				sprintf(
+					'Backup file not found: %s' . PHP_EOL . 'Run `wp ai1wm-cli backup list` to see available backups.',
+					$filename
+				)
+			);
 		}
 
 		// The confirmation prompt is shown by AI1WM's Import_Confirm step (it also warns
@@ -252,6 +266,10 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 	 *   $ wp ai1wm-cli url-restore https://example.com/backups/site.wpress --sha256=<hash>
 	 *
 	 * @subcommand url-restore
+	 *
+	 * @param array<int, string>   $args       Positional arguments.
+	 * @param array<string, mixed> $assoc_args Associative arguments.
+	 * @return void
 	 */
 	public function url_restore( $args, $assoc_args ) {
 		if ( empty( $args[0] ) ) {
@@ -324,7 +342,7 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 		}
 
 		$http_code = (int) wp_remote_retrieve_response_code( $response );
-		if ( $http_code !== 200 ) {
+		if ( 200 !== $http_code ) {
 			WP_CLI::error( sprintf( 'Download failed: server returned HTTP %d.', $http_code ) );
 		}
 

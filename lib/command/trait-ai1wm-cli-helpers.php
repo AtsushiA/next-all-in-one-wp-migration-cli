@@ -79,8 +79,8 @@ trait Ai1wm_CLI_Helpers {
 	/**
 	 * Create a backup archive, optionally moving it to --output.
 	 *
-	 * @param array  $assoc_args Command options.
-	 * @param string $label      Word used in messages, e.g. "Export" or "Backup".
+	 * @param array<string, mixed> $assoc_args Command options.
+	 * @param string               $label      Word used in messages, e.g. "Export" or "Backup".
 	 * @return void
 	 */
 	protected function run_export( $assoc_args, $label ) {

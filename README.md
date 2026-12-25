@@ -23,6 +23,7 @@ All-in-One WP Migration プラグインを WP-CLI から操作できる拡張プ
 - [ファイル構造](#ファイル構造)
 - [実装詳細](#実装詳細)
 - [制約事項](#制約事項)
+- [開発](#開発)
 
 ---
 
@@ -534,3 +535,26 @@ $response = wp_safe_remote_get( $url, [
 | **url-restore の URL** | HTTPS のみ対応（HTTP は `--allow-insecure-http` 指定時のみ）。URL パスに `.wpress` 拡張子が含まれている必要がある |
 | **確認プロンプト** | `import` / `restore` / `url-restore` の確認プロンプトは AI1WM の `Import_Confirm` ステップが表示する（1 回のみ。PHP バージョンの不一致などの警告も含まれる）。`--yes` は `cli_args['yes']` として渡され、プロンプトを自動スキップする。`import` はファイルのコピー後、`url-restore` はダウンロード完了後に表示される |
 | **backup コマンドのサブコマンド制約** | WP-CLI の制約により `__invoke` とサブコマンドを共存できないため、`backup` コマンド内で手動ルーティングしている |
+
+---
+
+## 開発
+
+コーディング規約チェックと静的解析の開発用ツールは Composer で導入する（リリース ZIP には含まれない）。
+
+```bash
+composer install
+
+composer lint      # PHPCS（WordPress-Extra / PHPCompatibilityWP）
+composer lint:fix  # PHPCBF で自動修正
+composer analyse   # PHPStan（level 6）
+```
+
+| ファイル | 内容 |
+|---|---|
+| `composer.json` | 開発用ツールの依存関係 |
+| `phpcs.xml.dist` | PHPCS の設定（WordPress 6.5 以上 / PHP 7.4 以上を対象） |
+| `phpstan.neon.dist` | PHPStan の設定 |
+| `tests/phpstan/` | PHPStan 用の定数定義と All-in-One WP Migration のスタブ |
+
+GitHub Actions の CI（`.github/workflows/ci.yml`）では、PHP 構文チェック・ZIP のビルド確認に加えて、PHPCS と PHPStan を実行する。

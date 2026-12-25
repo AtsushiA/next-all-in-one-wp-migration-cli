@@ -29,3 +29,23 @@ jobs:
           cd /tmp
           zip -r ${PLUGIN_SLUG}.zip ${PLUGIN_SLUG}/
           unzip -l ${PLUGIN_SLUG}.zip
+
+  lint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install development dependencies
+        run: |
+          php -v
+          composer install --no-interaction --no-progress
+
+      - name: PHPCS (WordPress Coding Standards)
+        run: vendor/bin/phpcs
+
+      - name: PHPStan
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G

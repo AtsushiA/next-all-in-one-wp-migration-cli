@@ -86,6 +86,10 @@ class Ai1wm_CLI_Backup_Command extends WP_CLI_Command {
 	 *   $ wp ai1wm-cli backup delete mysite-20260301-120000-abc123.wpress --yes
 	 *
 	 * @when after_wp_load
+	 *
+	 * @param array<int, string>   $args       Positional arguments.
+	 * @param array<string, mixed> $assoc_args Associative arguments.
+	 * @return void
 	 */
 	public function __invoke( $args, $assoc_args ) {
 		$subcommand = isset( $args[0] ) ? $args[0] : null;
@@ -101,10 +105,12 @@ class Ai1wm_CLI_Backup_Command extends WP_CLI_Command {
 		}
 
 		if ( null !== $subcommand ) {
-			WP_CLI::error( sprintf(
-				"'%s' is not a subcommand of 'ai1wm-cli backup'. Available subcommands: list, delete.",
-				$subcommand
-			) );
+			WP_CLI::error(
+				sprintf(
+					"'%s' is not a subcommand of 'ai1wm-cli backup'. Available subcommands: list, delete.",
+					$subcommand
+				)
+			);
 		}
 
 		$this->create_backup( $assoc_args );
@@ -116,6 +122,9 @@ class Ai1wm_CLI_Backup_Command extends WP_CLI_Command {
 
 	/**
 	 * Create a backup archive.
+	 *
+	 * @param array<string, mixed> $assoc_args Associative arguments.
+	 * @return void
 	 */
 	private function create_backup( $assoc_args ) {
 		$this->run_export( $assoc_args, 'Backup' );
@@ -123,6 +132,10 @@ class Ai1wm_CLI_Backup_Command extends WP_CLI_Command {
 
 	/**
 	 * List all backup files.
+	 *
+	 * @param array<int, string>   $args       Positional arguments.
+	 * @param array<string, mixed> $assoc_args Associative arguments.
+	 * @return void
 	 */
 	private function cmd_list( $args, $assoc_args ) {
 		$format  = \WP_CLI\Utils\get_flag_value( $assoc_args, 'format', 'table' );
@@ -135,13 +148,13 @@ class Ai1wm_CLI_Backup_Command extends WP_CLI_Command {
 
 		$rows = array();
 		foreach ( $backups as $backup ) {
-			$size = $backup['size'] !== null
+			$size = null !== $backup['size']
 				? ai1wm_size_format( $backup['size'], 1 )
 				: 'N/A';
 
 			$rows[] = array(
 				'filename' => $backup['filename'],
-				'created'  => $backup['mtime'] !== null
+				'created'  => null !== $backup['mtime']
 					? wp_date( 'Y-m-d H:i:s', $backup['mtime'] )
 					: 'N/A',
 				'size'     => $size,
@@ -153,6 +166,10 @@ class Ai1wm_CLI_Backup_Command extends WP_CLI_Command {
 
 	/**
 	 * Delete a backup file.
+	 *
+	 * @param array<int, string>   $args       Positional arguments.
+	 * @param array<string, mixed> $assoc_args Associative arguments.
+	 * @return void
 	 */
 	private function cmd_delete( $args, $assoc_args ) {
 		if ( empty( $args[0] ) ) {
