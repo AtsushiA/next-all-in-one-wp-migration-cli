@@ -23,7 +23,9 @@ add_action(
 	'plugins_loaded',
 	function () {
 		if ( ! defined( 'AI1WM_PLUGIN_NAME' ) ) {
-			WP_CLI::error( 'All-in-One WP Migration plugin is not active. Please activate it before using this plugin.' );
+			// Warn only: WP_CLI::error() would exit and block every WP-CLI command,
+			// including the `wp plugin activate` needed to recover.
+			WP_CLI::warning( 'All-in-One WP Migration plugin is not active. The ai1wm-cli commands are unavailable until it is activated.' );
 			return;
 		}
 

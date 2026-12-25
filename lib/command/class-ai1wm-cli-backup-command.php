@@ -32,10 +32,19 @@ class Ai1wm_CLI_Backup_Command extends WP_CLI_Command {
 	 *   list    List all backup files in the backups directory.
 	 *   delete  Delete a backup file from the backups directory.
 	 *
-	 * ## OPTIONS (backup creation)
+	 * ## OPTIONS
 	 *
 	 * [<subcommand>]
 	 * : Optional subcommand: list or delete.
+	 *
+	 * [<filename>]
+	 * : (delete) Filename of the backup to delete.
+	 *
+	 * [--format=<format>]
+	 * : (list) Output format: table, json, csv or yaml. Default: table.
+	 *
+	 * [--yes]
+	 * : (delete) Skip the confirmation prompt.
 	 *
 	 * [--output=<path>]
 	 * : Destination path for the .wpress file. Defaults to the plugin's backups directory.

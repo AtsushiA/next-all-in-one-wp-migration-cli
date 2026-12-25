@@ -146,7 +146,7 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 
 		$dest_path = $dest_dir . DIRECTORY_SEPARATOR . $archive;
 		if ( ! copy( $file, $dest_path ) ) {
-			WP_CLI::error( 'Could not copy the backup file to the storage directory.' );
+			$this->error_and_cleanup( 'Could not copy the backup file to the storage directory.', $dest_dir );
 		}
 
 		WP_CLI::log( 'Starting import of: ' . $archive );
@@ -262,6 +262,13 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 	 * [--timeout=<seconds>]
 	 * : HTTP download timeout in seconds. Default: 300.
 	 *
+	 * [--sha256=<hash>]
+	 * : Expected SHA-256 checksum of the file. The restore is aborted if it does not match.
+	 *
+	 * [--allow-insecure-http]
+	 * : Allow plain HTTP URLs. Not recommended: a .wpress archive contains PHP code and the
+	 *   database, so a tampered download can take over the site.
+	 *
 	 * ## EXAMPLES
 	 *
 	 *   # Download and restore (with confirmation prompt)
@@ -269,6 +276,9 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 	 *
 	 *   # Download and restore without confirmation
 	 *   $ wp ai1wm-cli url-restore https://example.com/backups/site.wpress --yes
+	 *
+	 *   # Verify the checksum before restoring
+	 *   $ wp ai1wm-cli url-restore https://example.com/backups/site.wpress --sha256=<hash>
 	 *
 	 * @subcommand url-restore
 	 */
@@ -280,8 +290,23 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 		$url = $args[0];
 
 		// Validate URL scheme
-		if ( ! preg_match( '#^https?://#i', $url ) ) {
-			WP_CLI::error( 'Invalid URL. Only HTTP and HTTPS URLs are supported.' );
+		$allow_http = (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'allow-insecure-http', false );
+		if ( preg_match( '#^http://#i', $url ) ) {
+			if ( ! $allow_http ) {
+				WP_CLI::error( 'Plain HTTP URLs are refused because the archive could be tampered with in transit. Use HTTPS, or pass --allow-insecure-http to override.' );
+			}
+			WP_CLI::warning( 'Downloading over plain HTTP. The archive can be tampered with in transit.' );
+		} elseif ( ! preg_match( '#^https://#i', $url ) ) {
+			WP_CLI::error( 'Invalid URL. Only HTTPS URLs are supported.' );
+		}
+
+		// Validate checksum format early, before any download
+		$sha256 = \WP_CLI\Utils\get_flag_value( $assoc_args, 'sha256', null );
+		if ( null !== $sha256 ) {
+			$sha256 = strtolower( trim( (string) $sha256 ) );
+			if ( ! preg_match( '/^[0-9a-f]{64}$/', $sha256 ) ) {
+				WP_CLI::error( 'Invalid --sha256 value. It must be a 64-character hexadecimal string.' );
+			}
 		}
 
 		// Validate .wpress extension in URL path
@@ -322,16 +347,24 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 		);
 
 		if ( is_wp_error( $response ) ) {
-			WP_CLI::error( 'Download failed: ' . $response->get_error_message() );
+			$this->error_and_cleanup( 'Download failed: ' . $response->get_error_message(), $dest_dir );
 		}
 
-		$http_code = wp_remote_retrieve_response_code( $response );
+		$http_code = (int) wp_remote_retrieve_response_code( $response );
 		if ( $http_code !== 200 ) {
-			WP_CLI::error( sprintf( 'Download failed: server returned HTTP %d.', $http_code ) );
+			$this->error_and_cleanup( sprintf( 'Download failed: server returned HTTP %d.', $http_code ), $dest_dir );
 		}
 
 		if ( ! file_exists( $dest_path ) || filesize( $dest_path ) === 0 ) {
-			WP_CLI::error( 'Download completed but the file is missing or empty.' );
+			$this->error_and_cleanup( 'Download completed but the file is missing or empty.', $dest_dir );
+		}
+
+		if ( null !== $sha256 ) {
+			$actual = hash_file( 'sha256', $dest_path );
+			if ( ! is_string( $actual ) || ! hash_equals( $sha256, $actual ) ) {
+				$this->error_and_cleanup( sprintf( 'Checksum mismatch: expected %s, got %s. The restore was aborted.', $sha256, $actual ), $dest_dir );
+			}
+			WP_CLI::log( 'Checksum verified (SHA-256).' );
 		}
 
 		WP_CLI::log( sprintf( 'Download complete (%s). Starting restore...', ai1wm_size_format( filesize( $dest_path ), 1 ) ) );
@@ -348,6 +381,25 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 		Ai1wm_Import_Controller::import( $params );
 
 		WP_CLI::success( 'Restore complete. Site restored from: ' . $url );
+	}
+
+	/**
+	 * Delete a temporary storage directory, then stop with an error.
+	 *
+	 * Used for failures that happen before the AI1WM pipeline starts, which the
+	 * pipeline's own error cleanup does not cover. Without this, a partial or
+	 * complete copy of the archive would stay in the web-reachable storage folder
+	 * until the daily cleanup cron runs.
+	 *
+	 * @param string $message Error message.
+	 * @param string $dir     Temporary storage directory to delete.
+	 */
+	private function error_and_cleanup( $message, $dir ) {
+		if ( is_dir( $dir ) ) {
+			Ai1wm_Directory::delete( $dir );
+		}
+
+		WP_CLI::error( $message );
 	}
 
 	/**
