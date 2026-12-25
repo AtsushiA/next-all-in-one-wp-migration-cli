@@ -3,8 +3,8 @@
  * Plugin Name: Next All-in-One WP Migration CLI
  * Description: WP-CLI commands for All-in-One WP Migration plugin. Provides export, import, and backup management without the Unlimited Extension.
  * Version: 1.1.1
- * Requires at least: 6.1
- * Requires PHP:      7.0
+ * Requires at least: 6.5
+ * Requires PHP:      7.4
  * Author:            NExT-Season
  * Author URI:        https://next-season.net/
  * Requires Plugins: all-in-one-wp-migration
@@ -23,7 +23,9 @@ add_action(
 	'plugins_loaded',
 	function () {
 		if ( ! defined( 'AI1WM_PLUGIN_NAME' ) ) {
-			WP_CLI::error( 'All-in-One WP Migration plugin is not active. Please activate it before using this plugin.' );
+			// Warn only: WP_CLI::error() would exit and block every WP-CLI command,
+			// including the `wp plugin activate` needed to recover.
+			WP_CLI::warning( 'All-in-One WP Migration plugin is not active. The ai1wm-cli commands are unavailable until it is activated.' );
 			return;
 		}
 

@@ -47,7 +47,7 @@ All-in-One WP Migration プラグインを WP-CLI から操作できる拡張プ
 
 ## 要件
 
-- WordPress 5.0 以上
+- WordPress 6.5 以上（プラグイン依存関係ヘッダー `Requires Plugins` が有効になるバージョン）
 - PHP 7.4 以上
 - WP-CLI 2.0 以上
 - **all-in-one-wp-migration プラグイン（v7.x）が有効化されていること**
@@ -186,14 +186,14 @@ wp ai1wm-cli restore mysite-20260301-120000-abc123.wpress --yes
 リモート URL から `.wpress` ファイルをダウンロードしてリストアする。ファイルはメモリに展開せずディスクへ直接ストリーミング保存するため、大容量アーカイブにも対応。
 
 ```bash
-wp ai1wm-cli url-restore <url> [--yes] [--timeout=<seconds>]
+wp ai1wm-cli url-restore <url> [--yes] [--timeout=<seconds>] [--sha256=<hash>] [--allow-insecure-http]
 ```
 
 #### 引数
 
 | 引数 | 説明 |
 |---|---|
-| `<url>` | ダウンロードする `.wpress` ファイルの HTTP / HTTPS URL |
+| `<url>` | ダウンロードする `.wpress` ファイルの HTTPS URL（HTTP は `--allow-insecure-http` 指定時のみ） |
 
 #### オプション
 
@@ -201,6 +201,8 @@ wp ai1wm-cli url-restore <url> [--yes] [--timeout=<seconds>]
 |---|---|---|
 | `--yes` | 確認プロンプトをスキップして即座に実行する | false |
 | `--timeout=<seconds>` | ダウンロードのタイムアウト秒数 | 300 |
+| `--sha256=<hash>` | ダウンロードしたファイルの SHA-256 を検証し、一致しなければリストアを中止する | なし |
+| `--allow-insecure-http` | 平文 HTTP の URL を許可する（非推奨。.wpress には PHP コードと DB が含まれるため、通信を改ざんされるとサイトを乗っ取られる） | false |
 
 #### 使用例
 
@@ -213,13 +215,16 @@ wp ai1wm-cli url-restore https://example.com/backups/site.wpress --yes
 
 # タイムアウトを延ばしてリストア（低速回線・大容量ファイル向け）
 wp ai1wm-cli url-restore https://example.com/backups/site.wpress --timeout=600
+
+# チェックサムを検証してからリストア
+wp ai1wm-cli url-restore https://example.com/backups/site.wpress --sha256=<64桁の16進数>
 ```
 
 #### 処理フロー
 
-1. URL の HTTP/HTTPS スキームと `.wpress` 拡張子を検証
+1. URL のスキーム（HTTPS。HTTP は `--allow-insecure-http` 指定時のみ）と `.wpress` 拡張子を検証
 2. `wp_safe_remote_get()` でストレージディレクトリにストリーミングダウンロード
-3. HTTP レスポンスコードとファイルサイズを確認
+3. HTTP レスポンスコードとファイルサイズを確認（`--sha256` 指定時はチェックサムも検証）。失敗時は一時ディレクトリを削除して終了
 4. `import` と同じパイプライン（priority 10）でリストア実行
 
 ---
@@ -513,10 +518,10 @@ $response = wp_safe_remote_get( $url, [
 
 | 項目 | 内容 |
 |---|---|
-| **親プラグイン必須** | `all-in-one-wp-migration` が有効化されていないと動作しない |
+| **親プラグイン必須** | `all-in-one-wp-migration` が有効化されていないと `ai1wm-cli` コマンドは登録されない（警告のみ表示し、他の WP-CLI コマンドは通常どおり動作する） |
 | **コマンド名の競合** | `wp ai1wm` は親プラグインが使用するため、本プラグインは `wp ai1wm-cli` を使用 |
 | **マルチサイト非対応** | マルチサイト環境での WP-CLI 実行は有料の Multisite Extension が必要 |
 | **暗号化バックアップ** | 暗号化された `.wpress` ファイルのインポートは有料拡張機能が必要 |
-| **url-restore の URL** | HTTP/HTTPS のみ対応。URL パスに `.wpress` 拡張子が含まれている必要がある |
+| **url-restore の URL** | HTTPS のみ対応（HTTP は `--allow-insecure-http` 指定時のみ）。URL パスに `.wpress` 拡張子が含まれている必要がある |
 | **Import_Confirm プロンプト** | `--yes` なしで実行すると `Import_Confirm` ステップでも確認プロンプトが表示される。`cli_args['yes']` を params に渡すことで自動スキップ |
 | **backup コマンドのサブコマンド制約** | WP-CLI の制約により `__invoke` とサブコマンドを共存できないため、`backup` コマンド内で手動ルーティングしている |
