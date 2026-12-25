@@ -20,6 +20,8 @@ if ( ! defined( 'WP_CLI' ) ) {
 
 class Ai1wm_CLI_Backup_Command extends WP_CLI_Command {
 
+	use Ai1wm_CLI_Helpers;
+
 	/**
 	 * Creates a backup, or manages existing backups (list / delete).
 	 *
@@ -47,7 +49,11 @@ class Ai1wm_CLI_Backup_Command extends WP_CLI_Command {
 	 * : (delete) Skip the confirmation prompt.
 	 *
 	 * [--output=<path>]
-	 * : Destination path for the .wpress file. Defaults to the plugin's backups directory.
+	 * : Destination for the .wpress file: a file path ending in .wpress, or an existing
+	 *   directory (the generated file name is kept). Defaults to the plugin's backups directory.
+	 *
+	 * [--force]
+	 * : Overwrite the --output file if it already exists.
 	 *
 	 * [--exclude-media]
 	 * : Exclude media files (uploads) from the backup.
@@ -112,40 +118,7 @@ class Ai1wm_CLI_Backup_Command extends WP_CLI_Command {
 	 * Create a backup archive.
 	 */
 	private function create_backup( $assoc_args ) {
-		$output = \WP_CLI\Utils\get_flag_value( $assoc_args, 'output', null );
-
-		$options = array(
-			'no-media'    => (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'exclude-media', false ),
-			'no-themes'   => (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'exclude-themes', false ),
-			'no-plugins'  => (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'exclude-plugins', false ),
-			'no-database' => (bool) \WP_CLI\Utils\get_flag_value( $assoc_args, 'exclude-db', false ),
-		);
-
-		$params = array(
-			'priority'   => 5,
-			'secret_key' => get_option( 'ai1wm_secret_key' ),
-			'options'    => $options,
-		);
-
-		WP_CLI::log( 'Starting backup...' );
-
-		$result = Ai1wm_Export_Controller::export( $params );
-
-		$backup_path = AI1WM_BACKUPS_PATH . DIRECTORY_SEPARATOR . $result['archive'];
-
-		if ( ! file_exists( $backup_path ) ) {
-			WP_CLI::error( 'Backup completed but file was not found at: ' . $backup_path );
-		}
-
-		if ( $output ) {
-			$dest = path_is_absolute( $output ) ? $output : getcwd() . DIRECTORY_SEPARATOR . $output;
-			if ( ! rename( $backup_path, $dest ) ) {
-				WP_CLI::error( 'Backup succeeded but could not move the file to: ' . $dest );
-			}
-			$backup_path = $dest;
-		}
-
-		WP_CLI::success( 'Backup complete. File saved to: ' . $backup_path );
+		$this->run_export( $assoc_args, 'Backup' );
 	}
 
 	/**
@@ -169,7 +142,7 @@ class Ai1wm_CLI_Backup_Command extends WP_CLI_Command {
 			$rows[] = array(
 				'filename' => $backup['filename'],
 				'created'  => $backup['mtime'] !== null
-					? date( 'Y-m-d H:i:s', $backup['mtime'] )
+					? wp_date( 'Y-m-d H:i:s', $backup['mtime'] )
 					: 'N/A',
 				'size'     => $size,
 			);

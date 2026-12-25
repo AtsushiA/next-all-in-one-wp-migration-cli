@@ -29,6 +29,7 @@ add_action(
 			return;
 		}
 
+		require_once plugin_dir_path( __FILE__ ) . 'lib/command/trait-ai1wm-cli-helpers.php';
 		require_once plugin_dir_path( __FILE__ ) . 'lib/command/class-ai1wm-cli-command.php';
 		require_once plugin_dir_path( __FILE__ ) . 'lib/command/class-ai1wm-cli-backup-command.php';
 

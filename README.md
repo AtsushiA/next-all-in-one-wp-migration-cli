@@ -73,14 +73,15 @@ wp plugin activate next-all-in-one-wp-migration-cli
 サイトのバックアップ（`.wpress` ファイル）を作成する。
 
 ```bash
-wp ai1wm-cli export [--output=<path>] [--exclude-media] [--exclude-themes] [--exclude-plugins] [--exclude-db]
+wp ai1wm-cli export [--output=<path>] [--force] [--exclude-media] [--exclude-themes] [--exclude-plugins] [--exclude-db]
 ```
 
 #### オプション
 
 | オプション | 説明 | デフォルト |
 |---|---|---|
-| `--output=<path>` | 出力先ファイルパス。指定しない場合はバックアップディレクトリに保存 | なし |
+| `--output=<path>` | 出力先。`.wpress` で終わるファイルパス、または既存のディレクトリ（ディレクトリの場合は生成されたファイル名で保存）。指定しない場合はバックアップディレクトリに保存。エクスポート開始前に拡張子・保存先ディレクトリの存在と書き込み権限を検証する | なし |
+| `--force` | `--output` のファイルが既に存在する場合に上書きする（指定しない場合はエラーで中止し、既存ファイルは変更しない） | false |
 | `--exclude-media` | メディアファイルを除外する | false |
 | `--exclude-themes` | テーマファイルを除外する | false |
 | `--exclude-plugins` | プラグインファイルを除外する | false |
@@ -199,8 +200,8 @@ wp ai1wm-cli url-restore <url> [--yes] [--timeout=<seconds>] [--sha256=<hash>] [
 
 | オプション | 説明 | デフォルト |
 |---|---|---|
-| `--yes` | 確認プロンプトをスキップして即座に実行する | false |
-| `--timeout=<seconds>` | ダウンロードのタイムアウト秒数 | 300 |
+| `--yes` | 確認プロンプトをスキップして即座に実行する（確認はダウンロード完了後に表示される） | false |
+| `--timeout=<seconds>` | ダウンロードのタイムアウト秒数（1 以上） | 300 |
 | `--sha256=<hash>` | ダウンロードしたファイルの SHA-256 を検証し、一致しなければリストアを中止する | なし |
 | `--allow-insecure-http` | 平文 HTTP の URL を許可する（非推奨。.wpress には PHP コードと DB が含まれるため、通信を改ざんされるとサイトを乗っ取られる） | false |
 
@@ -234,14 +235,15 @@ wp ai1wm-cli url-restore https://example.com/backups/site.wpress --sha256=<64桁
 サイトのバックアップ（`.wpress` ファイル）を作成する。`export` と同等の機能。
 
 ```bash
-wp ai1wm-cli backup [--output=<path>] [--exclude-media] [--exclude-themes] [--exclude-plugins] [--exclude-db]
+wp ai1wm-cli backup [--output=<path>] [--force] [--exclude-media] [--exclude-themes] [--exclude-plugins] [--exclude-db]
 ```
 
 #### オプション
 
 | オプション | 説明 | デフォルト |
 |---|---|---|
-| `--output=<path>` | 出力先ファイルパス。指定しない場合はバックアップディレクトリに保存 | なし |
+| `--output=<path>` | 出力先。`.wpress` で終わるファイルパス、または既存のディレクトリ（ディレクトリの場合は生成されたファイル名で保存）。指定しない場合はバックアップディレクトリに保存。エクスポート開始前に拡張子・保存先ディレクトリの存在と書き込み権限を検証する | なし |
+| `--force` | `--output` のファイルが既に存在する場合に上書きする（指定しない場合はエラーで中止し、既存ファイルは変更しない） | false |
 | `--exclude-media` | メディアファイルを除外する | false |
 | `--exclude-themes` | テーマファイルを除外する | false |
 | `--exclude-plugins` | プラグインファイルを除外する | false |
@@ -434,6 +436,7 @@ next-all-in-one-wp-migration-cli/
 ├── .gitignore
 └── lib/
     └── command/
+        ├── trait-ai1wm-cli-helpers.php        # 共通処理（秘密鍵・パス解決・一時ディレクトリ削除・エクスポート）
         ├── class-ai1wm-cli-command.php        # export / import / restore / url-restore
         └── class-ai1wm-cli-backup-command.php # backup / backup list / backup delete
 ```
@@ -447,7 +450,7 @@ next-all-in-one-wp-migration-cli/
 ```php
 $params = [
     'priority'   => 5,
-    'secret_key' => get_option( 'ai1wm_secret_key' ),
+    'secret_key' => $this->get_secret_key(), // 未作成なら AI1WM と同じ方法で生成
     'options'    => [
         'no-media'    => false,
         'no-themes'   => false,
@@ -460,6 +463,12 @@ $result = Ai1wm_Export_Controller::export( $params );
 $backup_path = AI1WM_BACKUPS_PATH . '/' . $result['archive'];
 ```
 
+`export` と `backup` はどちらも `Ai1wm_CLI_Helpers::run_export()` を呼ぶ。
+
+### 一時ディレクトリの削除（`import` / `restore` / `url-restore`）
+
+一時ディレクトリを作成した直後に `register_shutdown_function()` で削除処理を登録する。成功・エラー・確認プロンプトで「いいえ」を選んだ場合のいずれでも、終了時に storage ディレクトリへアーカイブが残らない。
+
 ### インポート実装（`import` / `url-restore`）
 
 外部ファイルまたはダウンロードしたファイルを storage ディレクトリへ配置し、Priority 10 から実行。
@@ -471,7 +480,7 @@ copy( $file, AI1WM_STORAGE_PATH . '/' . $storage . '/' . $archive );
 
 $params = [
     'priority'   => 10,
-    'secret_key' => get_option( 'ai1wm_secret_key' ),
+    'secret_key' => $this->get_secret_key(), // 未作成なら AI1WM と同じ方法で生成
     'archive'    => $archive,
     'storage'    => $storage,
     'cli_args'   => [ 'yes' => $skip_confirm ],
@@ -490,7 +499,7 @@ wp_mkdir_p( AI1WM_STORAGE_PATH . '/' . $storage );
 
 $params = [
     'priority'             => 10,
-    'secret_key'           => get_option( 'ai1wm_secret_key' ),
+    'secret_key'           => $this->get_secret_key(),
     'archive'              => $filename,
     'storage'              => $storage,
     'ai1wm_manual_restore' => true,
@@ -523,5 +532,5 @@ $response = wp_safe_remote_get( $url, [
 | **マルチサイト非対応** | マルチサイト環境での WP-CLI 実行は有料の Multisite Extension が必要 |
 | **暗号化バックアップ** | 暗号化された `.wpress` ファイルのインポートは有料拡張機能が必要 |
 | **url-restore の URL** | HTTPS のみ対応（HTTP は `--allow-insecure-http` 指定時のみ）。URL パスに `.wpress` 拡張子が含まれている必要がある |
-| **Import_Confirm プロンプト** | `--yes` なしで実行すると `Import_Confirm` ステップでも確認プロンプトが表示される。`cli_args['yes']` を params に渡すことで自動スキップ |
+| **確認プロンプト** | `import` / `restore` / `url-restore` の確認プロンプトは AI1WM の `Import_Confirm` ステップが表示する（1 回のみ。PHP バージョンの不一致などの警告も含まれる）。`--yes` は `cli_args['yes']` として渡され、プロンプトを自動スキップする。`import` はファイルのコピー後、`url-restore` はダウンロード完了後に表示される |
 | **backup コマンドのサブコマンド制約** | WP-CLI の制約により `__invoke` とサブコマンドを共存できないため、`backup` コマンド内で手動ルーティングしている |
