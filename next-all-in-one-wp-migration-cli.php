@@ -3,8 +3,8 @@
  * Plugin Name: Next All-in-One WP Migration CLI
  * Description: WP-CLI commands for All-in-One WP Migration plugin. Provides export, import, and backup management without the Unlimited Extension.
  * Version: 1.1.1
- * Requires at least: 6.1
- * Requires PHP:      7.0
+ * Requires at least: 6.5
+ * Requires PHP:      7.4
  * Author:            NExT-Season
  * Author URI:        https://next-season.net/
  * Requires Plugins: all-in-one-wp-migration

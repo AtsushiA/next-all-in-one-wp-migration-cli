@@ -47,7 +47,7 @@ All-in-One WP Migration プラグインを WP-CLI から操作できる拡張プ
 
 ## 要件
 
-- WordPress 5.0 以上
+- WordPress 6.5 以上（プラグイン依存関係ヘッダー `Requires Plugins` が有効になるバージョン）
 - PHP 7.4 以上
 - WP-CLI 2.0 以上
 - **all-in-one-wp-migration プラグイン（v7.x）が有効化されていること**
