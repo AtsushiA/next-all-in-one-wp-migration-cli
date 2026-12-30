@@ -350,6 +350,18 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 			$this->error_and_cleanup( 'Download failed: ' . $response->get_error_message(), $dest_dir );
 		}
 
+		// The scheme check above only covers the first URL. A redirect can move the
+		// download to plain HTTP, where it can be tampered with in transit.
+		if ( ! $allow_http ) {
+			$insecure_url = $this->find_insecure_redirect( $response );
+			if ( null !== $insecure_url ) {
+				$this->error_and_cleanup(
+					sprintf( 'Download aborted: the server redirected to a plain HTTP URL (%s). Pass --allow-insecure-http to override.', $insecure_url ),
+					$dest_dir
+				);
+			}
+		}
+
 		$http_code = (int) wp_remote_retrieve_response_code( $response );
 		if ( $http_code !== 200 ) {
 			$this->error_and_cleanup( sprintf( 'Download failed: server returned HTTP %d.', $http_code ), $dest_dir );
@@ -400,6 +412,34 @@ class Ai1wm_CLI_Command extends WP_CLI_Command {
 		}
 
 		WP_CLI::error( $message );
+	}
+
+	/**
+	 * Find a plain HTTP URL in the redirect chain of a response.
+	 *
+	 * @param array $response Response from wp_safe_remote_get().
+	 * @return string|null The first plain HTTP URL, or null when every hop used HTTPS.
+	 */
+	private function find_insecure_redirect( $response ) {
+		if ( ! isset( $response['http_response'] ) || ! is_object( $response['http_response'] ) || ! method_exists( $response['http_response'], 'get_response_object' ) ) {
+			return null;
+		}
+
+		$final = $response['http_response']->get_response_object();
+		if ( ! is_object( $final ) ) {
+			return null;
+		}
+
+		$hops = isset( $final->history ) && is_array( $final->history ) ? $final->history : array();
+		$hops[] = $final;
+
+		foreach ( $hops as $hop ) {
+			if ( isset( $hop->url ) && is_string( $hop->url ) && ! preg_match( '#^https://#i', $hop->url ) ) {
+				return $hop->url;
+			}
+		}
+
+		return null;
 	}
 
 	/**
